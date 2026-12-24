@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+# -I: ignore PYTHON* env vars, user site and the cwd, so a planted module can't hijack the hook.
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from skillgate.cli import main
+
+sys.exit(main())
