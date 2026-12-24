@@ -3,6 +3,19 @@
 Protects Claude Code from malicious agent skills. Local only, no accounts, no dependencies beyond
 the Python standard library. Linux.
 
+> [!WARNING]
+> **Early, experimental software. Read this before installing.**
+> - **It is not a complete defence.** skillgate makes attacks harder and more visible. It can't make
+>   untrusted skills safe. A determined attacker can evade the sandbox test, and anything running
+>   as your user outside Claude Code can bypass the gate. See [Limits](#limits).
+> - **It can break when Claude Code changes.** It depends on Claude Code's hooks, settings format
+>   and plugin layout, none of which is a stable API. An update can make skillgate block too much
+>   (skills you trust stop working) or check too little (silently). After updating Claude Code,
+>   run `skillgate status`, and run `uninstall.sh` if something misbehaves.
+> - **Detonation with the agent (`--detonate`) is the least tested part.** Treat its verdicts as
+>   hints, not certainty. Pinning, the hooks and the hardening profile are the dependable layers.
+> - **It hasn't had an independent human security review yet.** Reviews and issues are welcome.
+
 ## The problem
 
 Agent skills are folders containing a `SKILL.md` and often scripts. Claude follows their
@@ -167,7 +180,10 @@ before deleting `~/.config/skillgate` and the program.
 - **Shared kernel.** The sandbox runs on your own kernel. Test skills you strongly distrust in a VM.
 - **Built-in assumption.** A skill name that can't be found on disk is treated as built-in and
   allowed through the `Skill` hook.
-- **Linux and Claude Code only**, for now.
+- **Approval is only as good as your review.** `approve --all` trusts whatever is installed now,
+  and approving updates without reading the diff turns the gate into a formality.
+- **Linux and Claude Code only**, for now. It doesn't protect Windows or macOS machines, which
+  LeaderboardCoup's payload actually targeted, or other agents such as Cursor or Codex.
 
 ## Development
 
