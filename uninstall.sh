@@ -14,6 +14,14 @@ SKILLGATE_HOME="$STATE_DIR" "$INSTALL_DIR/bin/skillgate" uninstall-settings
 grep -ls 'skillgate' .claude/settings.json .claude/settings.local.json 2>/dev/null \
   | sed 's/^/note: project settings still mention skillgate: /' || true
 
+# 1b. The /skillgate command, only if it is still our unmodified copy.
+CMD_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/skillgate"
+if [[ -d "$CMD_DIR" && ! -L "$CMD_DIR" ]] && diff -rq "$INSTALL_DIR/skill" "$CMD_DIR" >/dev/null 2>&1; then
+  rm -r -- "$CMD_DIR" && echo "removed $CMD_DIR"
+elif [[ -e "$CMD_DIR" || -L "$CMD_DIR" ]]; then
+  echo "note: $CMD_DIR differs from skillgate's copy; left in place"
+fi
+
 # 2. Remove the launcher symlink, if it points here.
 for link in "$HOME/.local/bin/skillgate" /usr/local/bin/skillgate; do
   if [[ -L "$link" && "$(readlink -f "$link")" == "$INSTALL_DIR/bin/skillgate" ]]; then

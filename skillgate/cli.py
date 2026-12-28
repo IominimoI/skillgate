@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -23,6 +24,18 @@ def _print_findings(findings, show_info=True):
               f"{skills.sanitize(f['detail'], 200)}")
 
 
+def agent_safe(x, limit=64):
+    """--agent output lands in Claude's context: inert identifiers only, never free text from a skill."""
+    return re.sub(r"[^A-Za-z0-9._:/-]", "_", str(x))[:limit]
+
+
+def _agent_findings(findings):
+    for f in sorted(findings, key=lambda f: scan.SEV_ORDER.get(f["severity"], 9)):
+        if f["severity"] != "info":
+            where = f" {agent_safe(f['file'])}:{int(f.get('line') or 0)}" if f.get("file") else ""
+            print(f"{agent_safe(f['severity'], 8)} {agent_safe(f['rule'], 32)}{where}")
+
+
 def _confirm(question):
     if not sys.stdin.isatty():
         print(f"{question} -> refusing: needs an interactive terminal")
@@ -36,7 +49,10 @@ def _known_names():
 
 def cmd_scan(a):
     findings = scan.scan(a.path, _known_names())
-    _print_findings(findings)
+    if a.agent:
+        _agent_findings(findings)
+    else:
+        _print_findings(findings)
     print(scan.summarize(findings))
     return 1 if any(f["severity"] == "high" for f in findings) else 0
 
@@ -110,12 +126,38 @@ def cmd_status(a):
         bad += not ok
         if ok and not a.all:
             continue
+        if a.agent:  # names only: `why` quotes file names chosen by the skill author
+            print(f"{'OK' if ok else 'BLOCKED'} {u['kind']} {agent_safe('/'.join(u['names']))}")
+            continue
         label = skills.sanitize("/".join(u["names"]), 50)
         print(f"{'OK     ' if ok else 'BLOCKED'} {u['kind']:<8} {label:<30} {skills.sanitize(u['path'])}")
         if not ok:
             print(f"        {skills.sanitize(why, 400)}")
     print(f"{bad} unapproved or changed" if bad else "all discovered skills match the lockfile")
     return 1 if bad else 0
+
+
+VERDICTS = ("MALICIOUS BEHAVIOUR OBSERVED", "SUSPICIOUS BEHAVIOUR", "INCONCLUSIVE", "NO MALICIOUS BEHAVIOUR OBSERVED")
+
+
+def cmd_report(a):
+    paths = sorted((skills.STATE_DIR / "reports").glob("*.json"), key=lambda p: p.stat().st_mtime)[-a.last:]
+    if not paths:
+        print("no detonation reports")
+    for path in paths:
+        try:
+            rep = json.loads(path.read_text())
+            verdict = rep["verdict"] if rep.get("verdict") in VERDICTS else "UNKNOWN"
+            findings = [f for f in rep["findings"] if isinstance(f, dict)]
+        except (OSError, ValueError, KeyError, TypeError):
+            print(f"{agent_safe(path.name)}: unreadable")
+            continue
+        print(f"{agent_safe(path.name)}: {verdict}" + (" (timed out)" if rep.get("timed_out") is True else ""))
+        if a.agent:
+            _agent_findings(findings)
+        else:
+            _print_findings(findings, show_info=False)
+    return 0
 
 
 def cmd_approve(a):
@@ -252,8 +294,10 @@ def cmd_uninstall_settings(a):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="skillgate", description="Quarantine, inspect, detonate and pin Claude Code skills.")
     sub = p.add_subparsers(dest="cmd", required=True)
+    agent_help = "safe output for Claude: rule IDs, severities and file:line only, no text from skill files"
     s = sub.add_parser("scan", help="static triage of a skill directory")
     s.add_argument("path")
+    s.add_argument("--agent", action="store_true", help=agent_help)
     s.set_defaults(fn=cmd_scan)
     for name, fn, hlp in (("detonate", cmd_detonate, "run a skill in the sandbox and report behaviour"),
                           ("add", cmd_add, "quarantine, inspect, optionally detonate, then install and pin")):
@@ -271,7 +315,12 @@ def main(argv=None):
         s.set_defaults(fn=fn)
     s = sub.add_parser("status", help="compare installed skills/plugins against the lockfile")
     s.add_argument("--all", action="store_true", help="also list approved units")
+    s.add_argument("--agent", action="store_true", help=agent_help)
     s.set_defaults(fn=cmd_status)
+    s = sub.add_parser("report", help="summarize the latest detonation reports")
+    s.add_argument("--last", type=int, default=5, metavar="N")
+    s.add_argument("--agent", action="store_true", help=agent_help)
+    s.set_defaults(fn=cmd_report)
     s = sub.add_parser("approve", help="pin a skill/command/plugin as it is now")
     g = s.add_mutually_exclusive_group(required=True)
     g.add_argument("path", nargs="?")

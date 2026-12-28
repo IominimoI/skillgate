@@ -10,6 +10,15 @@ MIN_CLAUDE="2.1.332"  # first version with the PreSkillShellCommand hook
 
 ask() { read -r -p "$1 [y/N] " a; [[ "$a" == [yY] ]]; }
 
+# 0. Environment
+((EUID)) || { echo "run as your normal user, not root: skillgate installs into your ~/.claude"; exit 1; }
+[[ "$(cat /proc/sys/kernel/osrelease 2>/dev/null)" == *-Microsoft ]] &&
+  { echo "WSL1 detected; skillgate needs WSL2 (wsl --set-version <distro> 2)"; exit 1; }
+if [[ ! -x "$SG" ]] || grep -q $'\r' "$SG"; then
+  echo "$SG is not executable or has Windows line endings."
+  echo "Clone with git inside Linux/WSL (not Windows Git, not a copy from C:)."; exit 1
+fi
+
 # 1. Dependencies
 missing=()
 for t in python3 bwrap strace unshare prlimit; do command -v "$t" >/dev/null || missing+=("$t"); done
@@ -35,6 +44,14 @@ else
   ln -s "$SG" "$BIN_DIR/skillgate" && echo "linked $BIN_DIR/skillgate"
 fi
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || echo "note: add $BIN_DIR to your PATH"
+
+# 2b. The read-only /skillgate command (pinned in step 3 like any other skill)
+CMD_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/skillgate"
+if [[ ! -e "$CMD_DIR" && ! -L "$CMD_DIR" ]]; then
+  mkdir -p "$CMD_DIR" && cp "$DIR/skill/SKILL.md" "$CMD_DIR/" && echo "added the /skillgate command"
+elif ! diff -rq "$DIR/skill" "$CMD_DIR" >/dev/null 2>&1; then
+  echo "note: $CMD_DIR differs from this version; to update: rm -r '$CMD_DIR', then run install.sh again"
+fi
 
 # 3. Baseline: approve what's installed now, before the hooks start blocking unapproved skills
 echo; "$SG" status --all || true

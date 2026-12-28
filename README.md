@@ -1,7 +1,7 @@
 # skillgate
 
 Protects Claude Code from malicious agent skills. Local only, no accounts, no dependencies beyond
-the Python standard library. Linux.
+the Python standard library. Linux, and Windows through WSL2.
 
 > [!WARNING]
 > **Early, experimental software. Read this before installing.**
@@ -67,7 +67,8 @@ skillgate puts five layers between a skill and your machine.
    also stop Claude's file tools from writing into skill folders, settings or skillgate itself.
 
 On top of that, the installer turns on Claude Code's own sandbox, with a hardening profile:
-- reads of SSH/GPG/cloud keys, browser profiles and wallets are denied
+- reads of SSH/GPG/cloud keys, browser profiles and wallets are denied (on WSL2 also the Windows
+  profiles' `AppData`, `.ssh`, `.aws` and similar folders under `/mnt/c/Users`)
 - shell commands can't write to skills, settings or skillgate
 
 That way, even something that slips past the gate can't easily take your secrets or disable the
@@ -123,7 +124,7 @@ Requires Linux with unprivileged user namespaces, Python ≥ 3.10, `bwrap`, `str
 (`unshare`, `prlimit`), `node` (to test JavaScript skills) and Claude Code ≥ 2.1.332.
 
 ```sh
-sudo apt install bubblewrap strace
+sudo apt update && sudo apt install bubblewrap strace nodejs
 git clone https://github.com/IominimoI/skillgate.git ~/.local/share/skillgate
 ~/.local/share/skillgate/install.sh
 ```
@@ -134,7 +135,8 @@ git clone https://github.com/IominimoI/skillgate.git ~/.local/share/skillgate
 `install.sh` does five things:
 1. Checks the dependencies.
 2. Links `~/.local/bin/skillgate`.
-3. Shows the skills and plugins you already have and asks you to approve them. This happens before
+3. Adds the `/skillgate` command, shows the skills and plugins you already have and asks you to
+   approve them. This happens before
    the hooks go in, because the hooks block anything unapproved.
 4. Shows every setting it will add to `~/.claude/settings.json` and asks before writing. It backs
    the file up first, only adds entries, and never changes a value you already set.
@@ -144,6 +146,27 @@ For agent detonation, run `claude setup-token` and save the token to
 `~/.config/skillgate/token` (`chmod 600`). Without a token you can still detonate a skill's
 scripts with `--scripts-only`.
 
+### Windows (WSL2)
+
+Native Windows isn't supported: Claude Code has no sandbox there. Run Claude Code and skillgate
+inside WSL2 (WSL1 lacks the needed user namespaces). Verified on Ubuntu under WSL2.
+
+- **Clone with git inside WSL**, not with Windows Git or by copying from `C:`. Otherwise the scripts
+  lose their executable bit or get Windows line endings, and you'll see `Permission denied`.
+- **Windows secrets are protected.** The installer finds every Windows profile on mounted drives and
+  blocks reads of its `AppData`, `.ssh`, `.aws`, `.azure`, `.gnupg`, `.kube` and `.docker`. The list
+  is fixed at install time: after adding a Windows user or drive, run `skillgate install-settings`
+  again.
+- **Detonation needs WSL interop off.** WSL can start Windows `.exe` files, and those run on Windows,
+  outside every Linux sandbox. Claude Code's sandbox blocks this for Claude's commands, but the
+  detonation sandbox can't, so `skillgate detonate` refuses while interop is on. Turn it off until
+  the next reboot with:
+  ```sh
+  echo 0 | sudo tee /proc/sys/fs/binfmt_misc/WSLInterop*
+  ```
+  or permanently with `[interop]` / `enabled=false` in `/etc/wsl.conf` and `wsl --shutdown`
+  (then `code .` and `explorer.exe` stop working from WSL).
+
 ## Use
 
 ```sh
@@ -152,12 +175,20 @@ skillgate add ./skill --scripts-only   # same, but the sandbox test runs scripts
 skillgate detonate ./skill -v          # sandbox report only
 skillgate scan ./skill                 # static checks only
 skillgate status                       # what is blocked and why
+skillgate report                       # summary of the latest detonation reports
 skillgate approve PATH                 # re-pin after reviewing a change (shows a diff)
 ```
 
 `add` never installs without your "y", and it refuses after a `MALICIOUS` verdict unless you pass
 `--force`. Plugins are pinned as whole folders, including their hooks and scripts. A plugin update
 stays blocked until you approve it. Reports are saved in `~/.config/skillgate/reports/`.
+
+Inside Claude Code, **`/skillgate`** shows the same status, and `/skillgate scan PATH` and
+`/skillgate report` work too. The command is read-only on purpose. For `approve`, `revoke`, `add`
+and `detonate` it only tells you what to type in your terminal, because approving must stay a human
+decision that Claude can't make. Claude only sees a stripped-down `--agent` output (rule IDs,
+severities, file:line), never text quoted from a skill, so a malicious skill can't use the scan
+results to send Claude instructions.
 
 ## Uninstall
 
@@ -167,7 +198,8 @@ stays blocked until you approve it. Reports are saved in `~/.config/skillgate/re
 
 It removes exactly what `install.sh` added to `settings.json`, using the record install kept.
 Your own entries stay. If you haven't changed anything else in the meantime, the original file is
-restored byte for byte. A backup is made first. The script also removes the symlink, then asks
+restored byte for byte. A backup is made first. The script also removes the `/skillgate` command
+(if unmodified) and the symlink, then asks
 before deleting `~/.config/skillgate` and the program.
 
 ## Limits
@@ -182,8 +214,11 @@ before deleting `~/.config/skillgate` and the program.
   allowed through the `Skill` hook.
 - **Approval is only as good as your review.** `approve --all` trusts whatever is installed now,
   and approving updates without reading the diff turns the gate into a formality.
-- **Linux and Claude Code only**, for now. It doesn't protect Windows or macOS machines, which
-  LeaderboardCoup's payload actually targeted, or other agents such as Cursor or Codex.
+- **Linux, WSL2 and Claude Code only**, for now. Claude Code running natively on Windows or on macOS
+  isn't protected, and neither are other agents such as Cursor or Codex.
+- **WSL2 shares your Windows files.** skillgate blocks the usual secret folders, not all of
+  `/mnt/c`. Anything you or your own `!` commands start outside Claude's sandbox can still reach
+  Windows.
 
 ## Development
 

@@ -1,0 +1,2 @@
+# Windows Git must not add CRLF: it breaks the shebangs and shell scripts.
+* text=auto eol=lf
