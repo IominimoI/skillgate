@@ -272,6 +272,7 @@ class TestProxy(unittest.TestCase):
 
 
 @unittest.skipUnless(all(shutil.which(t) for t in ("bwrap", "strace", "unshare", "node")), "needs bwrap/strace/node")
+@unittest.skipIf(detonate.wsl_interop_on(), "WSL interop is on: echo 0 | sudo tee /proc/sys/fs/binfmt_misc/WSLInterop*")
 class TestDetonation(unittest.TestCase):
     def setUp(self):
         self._saved = skills.STATE_DIR
