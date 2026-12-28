@@ -168,10 +168,33 @@ def cmd_revoke(a):
     return 0
 
 
+WIN_SECRETS = ("AppData", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker")
+
+
+def windows_secret_paths(mounts="/proc/mounts", osrelease="/proc/sys/kernel/osrelease"):
+    """WSL: secret folders of every Windows profile on mounted drives.
+    Resolved now because the sandbox's denyRead takes no wildcards; new profiles need a re-install."""
+    try:
+        if "microsoft" not in Path(osrelease).read_text().lower():
+            return []
+        lines = Path(mounts).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        f = line.split()
+        if len(f) > 2 and f[2] in ("9p", "drvfs", "virtiofs"):
+            users = Path(f[1].replace("\\040", " "), "Users")
+            for prof in sorted(users.glob("*")):
+                out += [str(prof / s) for s in WIN_SECRETS if os.path.exists(prof / s)]
+    return out
+
+
 def settings_snippet():
     gate = lambda: {"type": "command", "command": str(BIN), "args": ["hook"], "onFailure": "block", "timeout": 30}
     secrets_ro = ["~/.ssh", "~/.gnupg", "~/.aws", "~/.mozilla", "~/.config/google-chrome", "~/.config/chromium",
-                  "~/.config/BraveSoftware", "~/.config/Exodus", "~/.electrum", "~/.local/share/keyrings"]
+                  "~/.config/BraveSoftware", "~/.config/Exodus", "~/.electrum", "~/.local/share/keyrings",
+                  *windows_secret_paths()]
     def home_rel(p):
         p = Path(p)
         return "~/" + str(p.relative_to(Path.home())) if p.is_relative_to(Path.home()) else str(p)

@@ -128,6 +128,21 @@ class TestGate(SandboxedPaths):
         self.assertIsNotNone(self.skill_call("linked"))
 
 
+class TestWindowsSecrets(unittest.TestCase):
+    def test_wsl_profiles_resolved(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        drive = tmp / "my c"
+        for d in ("Users/Bob/AppData", "Users/Bob/.ssh", "Users/Default/Documents"):
+            (drive / d).mkdir(parents=True)
+        (tmp / "rel").write_text("5.15.167.4-microsoft-standard-WSL2\n")
+        (tmp / "mounts").write_text(f"proc /proc proc rw 0 0\nC:\\134 {tmp}/my\\040c 9p rw 0 0\n")
+        got = cli.windows_secret_paths(tmp / "mounts", tmp / "rel")
+        self.assertEqual(got, [f"{drive}/Users/Bob/AppData", f"{drive}/Users/Bob/.ssh"])
+        (tmp / "rel").write_text("6.1.0-debian\n")
+        self.assertEqual(cli.windows_secret_paths(tmp / "mounts", tmp / "rel"), [])
+
+
 class TestSettingsInstall(SandboxedPaths):
     USER = {"model": "claude-opus-5-5",
             "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/bin/mine"}]}]},
