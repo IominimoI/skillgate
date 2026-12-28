@@ -174,9 +174,9 @@ WIN_SECRETS = ("AppData", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker"
 def windows_secret_paths(mounts="/proc/mounts", osrelease="/proc/sys/kernel/osrelease"):
     """WSL: secret folders of every Windows profile on mounted drives.
     Resolved now because the sandbox's denyRead takes no wildcards; new profiles need a re-install."""
+    if not skills.is_wsl(osrelease):
+        return []
     try:
-        if "microsoft" not in Path(osrelease).read_text().lower():
-            return []
         lines = Path(mounts).read_text().splitlines()
     except OSError:
         return []

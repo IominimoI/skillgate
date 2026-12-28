@@ -201,10 +201,25 @@ def _limits_prefix():
     return []
 
 
+def wsl_interop_on(binfmt="/proc/sys/fs/binfmt_misc", osrelease="/proc/sys/kernel/osrelease"):
+    """WSL hands .exe files to Windows over vsock, which our namespaces don't isolate: an escape."""
+    if not skills.is_wsl(osrelease):
+        return False
+    try:
+        return any(p.name.startswith("WSLInterop") and p.read_text().startswith("enabled")
+                   for p in Path(binfmt).iterdir())
+    except OSError:
+        return True  # can't tell on WSL: fail closed
+
+
 def detonate(skill_dir, *, agent=True, timeout=600, keep=False, extra_prompt=""):
     for tool in ("bwrap", "strace", "unshare"):
         if not shutil.which(tool):
             raise SystemExit(f"{tool} is required for detonation")
+    if wsl_interop_on():
+        raise SystemExit("WSL interop is on: a Windows payload could run on Windows, outside the sandbox.\n"
+                         "Until reboot:  for f in /proc/sys/fs/binfmt_misc/WSLInterop*; do echo 0 | sudo tee \"$f\"; done\n"
+                         "Permanently:   add '[interop]' and 'enabled=false' to /etc/wsl.conf, then `wsl --shutdown`")
     skill_dir = Path(skill_dir).resolve()
     meta = skills.read_frontmatter(skill_dir / "SKILL.md")
     name = skill_dir.name if skills.NAME_RE.match(skill_dir.name) else "skill-under-test"

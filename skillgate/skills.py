@@ -16,6 +16,13 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_FILES = 20000
 
 
+def is_wsl(osrelease="/proc/sys/kernel/osrelease"):
+    try:
+        return "microsoft" in Path(osrelease).read_text().lower()
+    except OSError:
+        return False
+
+
 def sanitize(text, limit=300):
     """Strip control/bidi characters so untrusted strings can't drive the terminal."""
     out = "".join(c if c.isprintable() and not 0x202A <= ord(c) <= 0x202E

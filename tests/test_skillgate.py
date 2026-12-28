@@ -142,6 +142,22 @@ class TestWindowsSecrets(unittest.TestCase):
         (tmp / "rel").write_text("6.1.0-debian\n")
         self.assertEqual(cli.windows_secret_paths(tmp / "mounts", tmp / "rel"), [])
 
+    def test_detonation_refuses_wsl_interop(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        rel, fmt = tmp / "rel", tmp / "binfmt"
+        fmt.mkdir()
+        rel.write_text("6.6.87.2-microsoft-standard-WSL2\n")
+        (fmt / "status").write_text("enabled\n")
+        self.assertFalse(detonate.wsl_interop_on(fmt, rel))
+        (fmt / "WSLInterop").write_text("enabled\ninterpreter /init\n")
+        self.assertTrue(detonate.wsl_interop_on(fmt, rel))
+        (fmt / "WSLInterop").write_text("disabled\ninterpreter /init\n")
+        self.assertFalse(detonate.wsl_interop_on(fmt, rel))
+        self.assertTrue(detonate.wsl_interop_on(tmp / "missing", rel))  # unreadable on WSL: fail closed
+        rel.write_text("6.1.0-debian\n")
+        self.assertFalse(detonate.wsl_interop_on(tmp / "missing", rel))
+
 
 class TestSettingsInstall(SandboxedPaths):
     USER = {"model": "claude-opus-5-5",
